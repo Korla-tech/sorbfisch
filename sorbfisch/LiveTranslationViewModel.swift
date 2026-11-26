@@ -36,21 +36,27 @@ final class LiveTranslationViewModel: ObservableObject {
         }
     }
 
-    @Published private(set) var modelState: ModelState = .idle
+    @Published private(set) var modelState: ModelState = .idle {
+        didSet { updateIdleTimer() }
+    }
     @Published private(set) var outputLanguage: OutputLanguage = .german
-    @Published private(set) var isPrewarming = false
-    @Published private(set) var isDownloading = false
+    @Published private(set) var isPrewarming = false {
+        didSet { updateIdleTimer() }
+    }
+    @Published private(set) var isDownloading = false {
+        didSet { updateIdleTimer() }
+    }
     @Published private(set) var downloadProgress: Double = 0
     @Published private(set) var isClearingModelStorage = false
     @Published private(set) var isRecording = false {
         didSet {
-            // Keep the live transcript visible during capture, then restore auto-lock
-            // on every stop path, including cancellation and recording errors.
-            UIApplication.shared.isIdleTimerDisabled = isRecording
+            updateIdleTimer()
             if !isRecording {
                 speechReleaseTask?.cancel()
                 speechReleaseTask = nil
                 recordingActivity = .idle
+                queuedAudioSeconds = 0
+                queuedAudioFraction = 0
             }
         }
     }
@@ -61,6 +67,8 @@ final class LiveTranslationViewModel: ObservableObject {
     var translatedText: String { displaySegments.map(\.text).joined(separator: " ") }
     @Published private(set) var confidence: Double?
     @Published private(set) var audioLevels: [Float] = []
+    @Published private(set) var queuedAudioSeconds: Double = 0
+    @Published private(set) var queuedAudioFraction: Double = 0
     @Published private(set) var didCopy = false
     @Published var isShowingError = false
     @Published private(set) var errorMessage: String?
@@ -84,6 +92,16 @@ final class LiveTranslationViewModel: ObservableObject {
     private var isStartingRecording = false
     private var decodingOptions: DecodingOptions?
     private var downloadID: UUID?
+
+    var shouldKeepDeviceAwake: Bool {
+        isRecording || modelState == .loading || isDownloading || isPrewarming
+    }
+
+    private func updateIdleTimer() {
+        // Model preparation includes downloading, optimization and loading.
+        // Restore auto-lock only after all work requiring the screen has ended.
+        UIApplication.shared.isIdleTimerDisabled = shouldKeepDeviceAwake
+    }
 
     var canRecord: Bool {
         !isClearingModelStorage && !isManagingDebugRecordings && modelState != .loading && modelState != .unloading
@@ -407,11 +425,13 @@ final class LiveTranslationViewModel: ObservableObject {
             isRecording = true
             recordingActivity = .listening
             meteringTask = Task { [weak self] in
-                for await level in streams.levels {
+                for await meter in streams.levels {
                     guard !Task.isCancelled, let self,
                           self.sessionID == id, self.isRecording else { return }
-                    self.audioLevels.append(level)
+                    self.audioLevels.append(meter.level)
                     self.audioLevels = Array(self.audioLevels.suffix(80))
+                    self.queuedAudioSeconds = meter.queuedAudio.seconds
+                    self.queuedAudioFraction = meter.queuedAudio.fractionFull
                 }
             }
 
@@ -426,7 +446,7 @@ final class LiveTranslationViewModel: ObservableObject {
                     logRecordingSummary()
                 }
                 do {
-                    try await runSequence(streams.audio, vad: vad, kit: kit, options: options, session: id)
+                    try await runSequence(streams.audio, backlog: streams.backlog, vad: vad, kit: kit, options: options, session: id)
                 } catch is CancellationError {
                 } catch {
                     if sessionID == id { present(error: error) }
@@ -476,6 +496,7 @@ final class LiveTranslationViewModel: ObservableObject {
 
     private func runSequence(
         _ stream: AsyncThrowingStream<[Float], Error>,
+        backlog: AudioBacklog,
         vad: SileroChunkVAD, kit: WhisperKit, options: DecodingOptions, session id: UUID
     ) async throws {
         let debugSession = isDebugRecordingEnabled
@@ -485,6 +506,7 @@ final class LiveTranslationViewModel: ObservableObject {
         var buffer = SpeechSequenceBuffer()
         var frames = VADAudioFrames()
         for try await chunk in stream {
+            backlog.dequeue(sampleCount: chunk.count)
             try Task.checkCancellation()
             guard sessionID == id else { return }
             guard !chunk.isEmpty else { continue }

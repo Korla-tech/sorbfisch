@@ -325,6 +325,10 @@ struct ContentView: View {
                 }
             }
 
+            if viewModel.isRecording {
+                audioBacklogIndicator
+            }
+
             Button {
                 Task { await viewModel.toggleRecording() }
             } label: {
@@ -355,6 +359,33 @@ struct ContentView: View {
                 .animation(.default, value: viewModel.controlHint)
         }
         .padding(.top, 2)
+    }
+
+    private var audioBacklogIndicator: some View {
+        let isNearlyFull = viewModel.queuedAudioFraction >= 0.8
+        let color: Color = viewModel.queuedAudioFraction >= 0.95 ? .red : isNearlyFull ? .orange : .blue
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Audio-Warteschlange", systemImage: isNearlyFull ? "exclamationmark.triangle.fill" : "tray")
+                Spacer()
+                Text("\(viewModel.queuedAudioSeconds, format: .number.precision(.fractionLength(1))) s · \(viewModel.queuedAudioFraction, format: .percent.precision(.fractionLength(0)))")
+                    .monospacedDigit()
+            }
+            .font(.caption.weight(.medium))
+
+            ProgressView(value: viewModel.queuedAudioFraction, total: 1)
+                .tint(color)
+                .accessibilityLabel("Audio-Warteschlange")
+                .accessibilityValue("\(viewModel.queuedAudioFraction.formatted(.percent.precision(.fractionLength(0)))) gefüllt, \(viewModel.queuedAudioSeconds.formatted(.number.precision(.fractionLength(1)))) Sekunden warten auf Verarbeitung")
+
+            Text(isNearlyFull
+                 ? "Fast voll – bitte kurz pausieren. Bei vollem Puffer stoppt die Aufnahme."
+                 : "Bei vollem Puffer stoppt die Aufnahme. Eine Sprechpause hilft beim Aufholen.")
+                .font(.caption)
+                .foregroundStyle(isNearlyFull ? color : .secondary)
+        }
+        .frame(maxWidth: 360)
     }
 
     private var recordingWaveform: some View {

@@ -7,13 +7,13 @@ import Foundation
 final class MicrophoneStream {
     private let engine = AVAudioEngine()
     private var continuation: AsyncThrowingStream<[Float], Error>.Continuation?
-    private var levelContinuation: AsyncStream<Float>.Continuation?
+    private var levelContinuation: AsyncStream<MicrophoneMeter>.Continuation?
     private var hasTap = false
     private let sessionQueue = DispatchQueue(label: "de.serbskilud.sorbfisch.audio-session")
     private var sessionRequested = false
     private var generation = 0
 
-    func start() async throws -> (audio: AsyncThrowingStream<[Float], Error>, levels: AsyncStream<Float>) {
+    func start() async throws -> (audio: AsyncThrowingStream<[Float], Error>, levels: AsyncStream<MicrophoneMeter>, backlog: AudioBacklog) {
         generation += 1
         let requestedGeneration = generation
         sessionRequested = true
@@ -39,7 +39,7 @@ final class MicrophoneStream {
         }
     }
 
-    private func startCapture() throws -> (audio: AsyncThrowingStream<[Float], Error>, levels: AsyncStream<Float>) {
+    private func startCapture() throws -> (audio: AsyncThrowingStream<[Float], Error>, levels: AsyncStream<MicrophoneMeter>, backlog: AudioBacklog) {
         let input = engine.inputNode
         let sourceFormat = input.outputFormat(forBus: 0)
         guard sourceFormat.sampleRate > 0,
@@ -51,11 +51,12 @@ final class MicrophoneStream {
             throw CaptureError.invalidFormat
         }
 
+        let backlog = AudioBacklog()
         let (stream, continuation) = AsyncThrowingStream<[Float], Error>.makeStream(
-            bufferingPolicy: .bufferingOldest(320)
+            bufferingPolicy: .bufferingOldest(AudioBacklog.maximumChunkCount)
         )
         self.continuation = continuation
-        let (levels, levelContinuation) = AsyncStream<Float>.makeStream(
+        let (levels, levelContinuation) = AsyncStream<MicrophoneMeter>.makeStream(
             bufferingPolicy: .bufferingNewest(1)
         )
         self.levelContinuation = levelContinuation
@@ -63,13 +64,15 @@ final class MicrophoneStream {
                          format: sourceFormat) { buffer, _ in
             do {
                 let samples = try Self.convert(buffer, using: converter, to: targetFormat)
+                var level: Float = 0
                 if !samples.isEmpty {
                     let rms = sqrt(samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count))
-                    levelContinuation.yield(Float(min(rms * 12, 1)))
+                    level = Float(min(rms * 12, 1))
                 }
-                if case .dropped = continuation.yield(samples) {
+                if case .dropped = backlog.yield(samples, to: continuation) {
                     continuation.finish(throwing: CaptureError.backlogExceeded)
                 }
+                levelContinuation.yield(MicrophoneMeter(level: level, queuedAudio: backlog.snapshot))
             } catch {
                 continuation.finish(throwing: error)
             }
@@ -77,7 +80,7 @@ final class MicrophoneStream {
         hasTap = true
         engine.prepare()
         try engine.start()
-        return (stream, levels)
+        return (stream, levels, backlog)
     }
 
     func stop() {
