@@ -332,6 +332,7 @@ final class LiveTranslationViewModel: ObservableObject {
                 task: .transcribe,
                 language: "cs",
                 temperature: 0,
+                temperatureFallbackCount: 0,
                 usePrefillPrompt: false,
                 skipSpecialTokens: true,
                 wordTimestamps: false,
