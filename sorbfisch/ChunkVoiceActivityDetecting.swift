@@ -47,7 +47,7 @@ actor SileroChunkVAD {
         let elapsed = start.duration(to: .now)
         let seconds = Double(elapsed.components.seconds)
             + Double(elapsed.components.attoseconds) / 1e18
-        logger.debug("Silero: probability=\(result.probability, format: .fixed(precision: 3)), speech=\(speech), inference=\(seconds * 1000, format: .fixed(precision: 2)) ms, RTF=\(0.256 / seconds, format: .fixed(precision: 3))")
+        //logger.debug("Silero: probability=\(result.probability, format: .fixed(precision: 3)), speech=\(speech), inference=\(seconds * 1000, format: .fixed(precision: 2)) ms, RTF=\(0.256 / seconds, format: .fixed(precision: 3))")
         return speech
     }
 

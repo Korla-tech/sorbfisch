@@ -330,11 +330,13 @@ final class LiveTranslationViewModel: ObservableObject {
             let options = DecodingOptions(
                 verbose: false,
                 task: .transcribe,
-                language: "cs",
+                language: outputLanguage.decodingLanguageCode,
                 temperature: 0,
                 temperatureFallbackCount: 0,
-                usePrefillPrompt: false,
+                usePrefillPrompt: outputLanguage.decodingLanguageCode == "de" ? true : false,
+                detectLanguage: false,
                 skipSpecialTokens: true,
+                withoutTimestamps: true,
                 wordTimestamps: false,
             )
 
@@ -522,7 +524,7 @@ final class LiveTranslationViewModel: ObservableObject {
                 if utterance == nil, buffer.samples.isEmpty, previousSize > 0 {
                     logger.debug("Silence-only buffer discarded")
                 }
-                guard let utterance else { continue }
+                guard let utterance = utterance?.peakNormalized(toDBFS: -1) else { continue }
 
                 speechReleaseTask?.cancel()
                 speechReleaseTask = nil
@@ -563,6 +565,7 @@ final class LiveTranslationViewModel: ObservableObject {
                 for segment in segments {
                     let text = Self.removingSpecialTokens(from: segment.text)
                     guard !text.isEmpty else { continue }
+                    print("Transcribed [\(outputLanguage.rawValue)]: \(text)")
                     let score = exp(Double(segment.avgLogprob))
                     if !score.isFinite || score < 0.5 {
                         displaySegments.append(DisplaySegment(text: "unverständlich", isUncertain: false))

@@ -207,7 +207,8 @@ struct ContentView: View {
                         viewModel.displaySegments.enumerated().reduce(Text("")) { result, item in
                             let segment = item.element
                             let text = Text((item.offset == 0 ? "" : " ") + segment.text)
-                            return result + (segment.isUncertain ? text.underline(true, color: .orange) : text)
+                            let styledText = segment.isUncertain ? text.underline(true, color: .orange) : text
+                            return Text("\(result)\(styledText)")
                         }
                             .font(.system(.title3, design: .rounded, weight: .regular))
                             .lineSpacing(6)

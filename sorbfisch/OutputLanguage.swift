@@ -10,6 +10,7 @@ nonisolated enum OutputLanguage: String, CaseIterable, Identifiable {
     var outputTitle: String {
         self == .german ? "Deutsche Übersetzung" : "Obersorbisches Diktat"
     }
+    var decodingLanguageCode: String { self == .german ? "de" : "cs" }
     var modelResource: String {
         self == .german
             ? "whisper-large-v2-hsb-translate_1099MB"

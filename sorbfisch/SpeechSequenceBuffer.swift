@@ -7,6 +7,19 @@ nonisolated struct SpeechSequenceBuffer {
         let speechSeconds: Double
         let silenceSeconds: Double
         let trigger: Trigger
+
+        func peakNormalized(toDBFS target: Double) -> Self {
+            let peak = samples.reduce(Float.zero) { peak, sample in
+                sample.isFinite ? max(peak, abs(sample)) : peak
+            }
+            let gain = peak > 0 ? pow(10, target / 20) / Double(peak) : 1
+            return Self(
+                samples: samples.map { $0.isFinite ? Float(Double($0) * gain) : 0 },
+                speechSeconds: speechSeconds,
+                silenceSeconds: silenceSeconds,
+                trigger: trigger
+            )
+        }
     }
 
     private(set) var samples: [Float] = []
